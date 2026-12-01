@@ -81,3 +81,19 @@ export async function setPaused(req: Request, res: Response, next: NextFunction)
     next(err);
   }
 }
+
+export async function checkIn(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await queueService.checkIn(String(req.params.id), req.staff!.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function recallMissed(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json(await queueService.recallMissed(String(req.params.id), req.staff!.id));
+  } catch (err) {
+    next(err);
+  }
+}

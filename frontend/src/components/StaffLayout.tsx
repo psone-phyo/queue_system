@@ -4,6 +4,7 @@ import {
   DoorOpen,
   LogOut,
   MonitorPlay,
+  Settings,
   Settings2,
   Users,
   WandSparkles,
@@ -46,6 +47,9 @@ export function StaffLayout() {
               </NavLink>
               <NavLink to="/staff/team" className={navClass}>
                 <Users size={17} /> Team
+              </NavLink>
+              <NavLink to="/staff/settings" className={navClass}>
+                <Settings size={17} /> Settings
               </NavLink>
             </>
           )}

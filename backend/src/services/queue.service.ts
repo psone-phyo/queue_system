@@ -5,6 +5,7 @@ import { redis } from "../config/redis";
 import { AppError } from "../utils/appError";
 import { getIO } from "../config/socket";
 import crypto from "crypto";
+import { getAutoMissMinutes } from "./settings.service";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -42,6 +43,7 @@ export async function setQueuePaused(paused: boolean) {
 
 /** GET /api/queue — today's ticket list, optionally filtered by status (Q23) */
 export async function getQueue(status?: string) {
+  await sweepNoShows().catch(() => undefined);
   const filter: Record<string, unknown> = { queueDate: getTodayDate() };
   if (status) filter.status = status;
   return TicketModel.find(filter).sort({ number: 1 }).populate("roomId", "name").lean();
@@ -164,6 +166,9 @@ export async function markMissed(ticketId: string, staffId: string) {
   if (!["waiting", "serving"].includes(ticket.status)) {
     throw new AppError(400, "Ticket cannot be marked as missed in its current state");
   }
+  if (ticket.checkedInAt) {
+    throw new AppError(400, "Patient already checked in — check them out instead");
+  }
 
   if (ticket.roomId) {
     await RoomModel.findByIdAndUpdate(ticket.roomId, { currentTicketId: null });
@@ -187,6 +192,9 @@ export async function markCompleted(ticketId: string, staffId: string) {
   if (!ticket) throw new AppError(404, "Ticket not found");
   if (ticket.status !== "serving") {
     throw new AppError(400, "Can only complete a ticket that is currently serving");
+  }
+  if (!ticket.checkedInAt) {
+    throw new AppError(400, "Check the patient in before checking them out");
   }
 
   if (ticket.roomId) {
@@ -231,15 +239,142 @@ export async function removeTicket(ticketId: string, staffId: string) {
 }
 
 /** GET /api/queue/display — public display screen data (Q19–Q21) */
+// The display is public: never expose patient names or restore tokens
+const PUBLIC_FIELDS = "queueDate number displayNumber status roomId calledAt missedAt";
+
 export async function getDisplay() {
+  await sweepNoShows().catch(() => undefined);
   const date = getTodayDate();
   const [serving, upcoming, missed] = await Promise.all([
     TicketModel.find({ queueDate: date, status: "serving" })
+      .select(PUBLIC_FIELDS)
       .populate("roomId", "name")
       .sort({ calledAt: -1 })
       .lean(),
-    TicketModel.find({ queueDate: date, status: "waiting" }).sort({ number: 1 }).limit(50).lean(),
-    TicketModel.find({ queueDate: date, status: "missed" }).sort({ missedAt: -1 }).limit(10).lean(),
+    TicketModel.find({ queueDate: date, status: "waiting" })
+      .select(PUBLIC_FIELDS)
+      .sort({ number: 1 })
+      .limit(50)
+      .lean(),
+    TicketModel.find({ queueDate: date, status: "missed" })
+      .select(PUBLIC_FIELDS)
+      .sort({ missedAt: -1 })
+      .limit(10)
+      .lean(),
   ]);
   return { serving, upcoming, missed };
+}
+
+/** PATCH /:id/check-in — patient has arrived at the assigned room */
+export async function checkIn(ticketId: string, staffId: string) {
+  const updated = await TicketModel.findOneAndUpdate(
+    { _id: ticketId, status: "serving", roomId: { $ne: null }, checkedInAt: null },
+    { checkedInAt: new Date(), handledBy: new Types.ObjectId(staffId) },
+    { new: true },
+  );
+
+  if (!updated) {
+    // Work out why, so the receptionist gets a useful message
+    const ticket = await TicketModel.findById(ticketId);
+    if (!ticket) throw new AppError(404, "Ticket not found");
+    if (ticket.status !== "serving") {
+      throw new AppError(400, "Only a patient who is being served can be checked in");
+    }
+    if (!ticket.roomId) throw new AppError(400, "Assign a room before checking the patient in");
+    return ticket; // already checked in — idempotent
+  }
+
+  emit(["dashboard"], "queue:updated", {});
+  emit([`patient:${updated.token}`], "ticket:status", { status: "serving", checkedIn: true });
+  return updated;
+}
+
+/** PATCH /:id/recall — call a missed patient again (they return to "serving") */
+export async function recallMissed(ticketId: string, staffId: string) {
+  const ticket = await TicketModel.findOneAndUpdate(
+    { _id: ticketId, status: "missed", queueDate: getTodayDate() },
+    {
+      status: "serving",
+      calledAt: new Date(),
+      missedAt: null,
+      checkedInAt: null,
+      roomId: null,
+      handledBy: new Types.ObjectId(staffId),
+    },
+    { new: true },
+  );
+  if (!ticket) {
+    const existing = await TicketModel.findById(ticketId);
+    if (!existing) throw new AppError(404, "Ticket not found");
+    throw new AppError(400, "Only a missed ticket from today can be called again");
+  }
+
+  emit(["display"], "ticket:called", {
+    ticketId: ticket._id,
+    displayNumber: ticket.displayNumber,
+    number: ticket.number,
+  });
+  emit(["dashboard"], "queue:updated", {});
+  emit([`patient:${ticket.token}`], "ticket:status", {
+    status: "serving",
+    displayNumber: ticket.displayNumber,
+  });
+  return ticket;
+}
+
+/**
+ * sweepNoShows — marks called patients who never checked in as missed once the
+ * admin-configured time has passed. Safe to run from several places/instances:
+ *  - a short Redis lock keeps concurrent sweeps from doing the same work, and
+ *  - every update is conditional, so a ticket that was checked in or handled in the
+ *    meantime is never touched.
+ */
+export async function sweepNoShows(now = new Date()): Promise<number> {
+  const minutes = await getAutoMissMinutes();
+  if (minutes <= 0) return 0;
+
+  const LOCK = "queue:sweep:lock";
+  const lockToken = crypto.randomUUID();
+  const locked = await redis.set(LOCK, lockToken, "EX", 20, "NX");
+  if (!locked) return 0;
+
+  try {
+    const cutoff = new Date(now.getTime() - minutes * 60_000);
+    const stale = await TicketModel.find({
+      status: "serving",
+      checkedInAt: null,
+      calledAt: { $ne: null, $lte: cutoff },
+    }).select("_id");
+
+    let missed = 0;
+    for (const { _id } of stale) {
+      const ticket = await TicketModel.findOneAndUpdate(
+        { _id, status: "serving", checkedInAt: null, calledAt: { $lte: cutoff } },
+        { status: "missed", missedAt: now },
+        { new: true },
+      );
+      if (!ticket) continue;
+      missed++;
+      if (ticket.roomId) {
+        await RoomModel.updateOne(
+          { _id: ticket.roomId, currentTicketId: ticket._id },
+          { currentTicketId: null },
+        );
+      }
+      emit(["display"], "ticket:missed", {
+        ticketId: ticket._id,
+        displayNumber: ticket.displayNumber,
+      });
+      emit([`patient:${ticket.token}`], "ticket:status", { status: "missed" });
+    }
+    if (missed) emit(["dashboard", "display"], "queue:updated", {});
+    return missed;
+  } finally {
+    await redis.eval(
+      "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+      1,
+      LOCK,
+      lockToken,
+    );
+  }
 }

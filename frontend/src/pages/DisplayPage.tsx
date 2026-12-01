@@ -25,7 +25,6 @@ function NumberCard({ ticket }: { ticket: Ticket }) {
       <span className="text-2xl font-semibold tracking-tight text-clinic-900">
         {ticket.displayNumber}
       </span>
-      <span className="max-w-[44%] truncate text-xs text-slate-400">{ticket.name}</span>
     </div>
   );
 }
@@ -146,14 +145,9 @@ export function DisplayPage() {
                       <div className={`${numberSize} font-semibold leading-none tracking-[-.06em]`}>
                         {ticket.displayNumber}
                       </div>
-                      <div className="flex min-w-0 flex-col items-end gap-1.5 text-right">
-                        <span className="rounded-lg bg-white/15 px-3 py-1.5 text-base font-semibold text-white sm:text-lg">
-                          {room || "Room pending"}
-                        </span>
-                        <span className="max-w-[16rem] truncate text-xs text-white/70">
-                          {ticket.name}
-                        </span>
-                      </div>
+                      <span className="rounded-lg bg-white/15 px-3 py-1.5 text-base font-semibold text-white sm:text-lg">
+                        {room ? `Room - ${room}` : "Room pending"}
+                      </span>
                     </div>
                   );
                 })}

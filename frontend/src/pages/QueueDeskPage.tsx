@@ -196,6 +196,26 @@ export function QueueDeskPage() {
     setWalkInName("");
   }
 
+  async function checkIn(ticket: Ticket) {
+    await action(
+      ticket._id,
+      () => api(`/api/tickets/${ticket._id}/check-in`, { method: "PATCH" }),
+      `${ticket.displayNumber} checked in.`,
+    );
+  }
+
+  async function recall(ticket: Ticket) {
+    let called: Ticket | undefined;
+    await action(
+      ticket._id,
+      async () => {
+        called = await api<Ticket>(`/api/tickets/${ticket._id}/recall`, { method: "PATCH" });
+      },
+      `${ticket.displayNumber} called again.`,
+    );
+    if (called) openAssign(called);
+  }
+
   async function updateStatus(ticket: Ticket, status: "missed" | "completed" | "removed") {
     const endpoint =
       status === "missed" ? "missed" : status === "completed" ? "completed" : "remove";
@@ -204,7 +224,7 @@ export function QueueDeskPage() {
         ? "Patient skipped."
         : status === "missed"
           ? "Patient marked missed."
-          : "Visit completed.";
+          : "Patient checked out.";
     await action(
       ticket._id,
       () => api(`/api/tickets/${ticket._id}/${endpoint}`, { method: "PATCH" }),
@@ -347,20 +367,33 @@ export function QueueDeskPage() {
                     ? "Assign room"
                     : `Room: ${roomName(current.roomId)} · Change`}
                 </button>
-                <button
-                  disabled={busyId === current._id}
-                  onClick={() => void updateStatus(current, "missed")}
-                  className="small-action"
-                >
-                  Missed
-                </button>
-                <button
-                  disabled={busyId === current._id}
-                  onClick={() => void updateStatus(current, "completed")}
-                  className="small-action small-action-green"
-                >
-                  <Check size={14} /> Complete
-                </button>
+                {!current.checkedInAt && roomName(current.roomId) !== "—" && (
+                  <button
+                    disabled={busyId === current._id}
+                    onClick={() => void checkIn(current)}
+                    className="small-action small-action-green"
+                  >
+                    <Check size={14} /> Check-in
+                  </button>
+                )}
+                {!current.checkedInAt && (
+                  <button
+                    disabled={busyId === current._id}
+                    onClick={() => void updateStatus(current, "missed")}
+                    className="small-action"
+                  >
+                    Missed
+                  </button>
+                )}
+                {current.checkedInAt && (
+                  <button
+                    disabled={busyId === current._id}
+                    onClick={() => void updateStatus(current, "completed")}
+                    className="small-action small-action-green"
+                  >
+                    <Check size={14} /> Check-out
+                  </button>
+                )}
               </div>
             </section>
           ))}
@@ -497,16 +530,27 @@ export function QueueDeskPage() {
                           {roomName(ticket.roomId) === "—" ? "Assign" : "Edit room"}
                         </button>
                       )}
-                      {ticket.status === "serving" && (
+                      {ticket.status === "serving" &&
+                        !ticket.checkedInAt &&
+                        roomName(ticket.roomId) !== "—" && (
+                          <button
+                            disabled={busyId === ticket._id}
+                            onClick={() => void checkIn(ticket)}
+                            className="table-action table-action-complete"
+                          >
+                            <Check size={13} /> Check-in
+                          </button>
+                        )}
+                      {ticket.status === "serving" && ticket.checkedInAt && (
                         <button
                           disabled={busyId === ticket._id}
                           onClick={() => void updateStatus(ticket, "completed")}
                           className="table-action table-action-complete"
                         >
-                          <Check size={13} /> Complete
+                          <Check size={13} /> Check-out
                         </button>
                       )}
-                      {ticket.status === "serving" && (
+                      {ticket.status === "serving" && !ticket.checkedInAt && (
                         <button
                           disabled={busyId === ticket._id}
                           onClick={() => void updateStatus(ticket, "missed")}
@@ -514,6 +558,15 @@ export function QueueDeskPage() {
                           title="Mark missed"
                         >
                           <ArrowDown size={14} />
+                        </button>
+                      )}
+                      {ticket.status === "missed" && (
+                        <button
+                          disabled={busyId === ticket._id}
+                          onClick={() => void recall(ticket)}
+                          className="table-action table-action-call"
+                        >
+                          <Volume2 size={13} /> Call
                         </button>
                       )}
                     </div>

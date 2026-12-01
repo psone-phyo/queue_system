@@ -9,6 +9,7 @@ import { PatientTicketPage } from "./pages/PatientTicketPage";
 import { RoomsPage } from "./pages/RoomsPage";
 import { QueueDeskPage } from "./pages/QueueDeskPage";
 import { StaffLoginPage } from "./pages/StaffLoginPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { TeamPage } from "./pages/TeamPage";
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
             <Route path="overview" element={<OverviewPage />} />
             <Route path="rooms" element={<RoomsPage />} />
             <Route path="team" element={<TeamPage />} />
+            <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Route>
       </Route>

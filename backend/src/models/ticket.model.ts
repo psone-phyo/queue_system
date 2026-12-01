@@ -14,6 +14,7 @@ const ticketSchema = new Schema(
     handledBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     joinedAt: { type: Date, default: () => new Date() },
     calledAt: { type: Date, default: null },
+    checkedInAt: { type: Date, default: null }, // patient arrived at the room
     completedAt: { type: Date, default: null },
     missedAt: { type: Date, default: null },
   },

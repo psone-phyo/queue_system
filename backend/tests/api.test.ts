@@ -25,6 +25,7 @@ import app from "../src/app";
 import { env } from "../src/config/env";
 import { TicketModel } from "../src/models/ticket.model";
 import { RoomModel } from "../src/models/room.model";
+import { sweepNoShows } from "../src/services/queue.service";
 import { UserModel } from "../src/models/user.model";
 
 function tokenFor(role: "admin" | "receptionist" = "receptionist") {
@@ -131,6 +132,28 @@ describe("queue APIs", () => {
     expect(assigned.body.roomId.name).toBe("Room A");
     expect((await RoomModel.findById(room.id))?.currentTicketId?.toString()).toBe(called.body._id);
 
+    // cannot check out before checking in
+    expect(
+      (
+        await request(app)
+          .patch(`/api/tickets/${called.body._id}/completed`)
+          .set("Authorization", authHeader())
+      ).status,
+    ).toBe(400);
+    const checkedIn = await request(app)
+      .patch(`/api/tickets/${called.body._id}/check-in`)
+      .set("Authorization", authHeader());
+    expect(checkedIn.status).toBe(200);
+    expect(checkedIn.body.checkedInAt).toBeTruthy();
+    // once checked in, the patient can no longer be marked missed
+    expect(
+      (
+        await request(app)
+          .patch(`/api/tickets/${called.body._id}/missed`)
+          .set("Authorization", authHeader())
+      ).status,
+    ).toBe(400);
+
     const completed = await request(app)
       .patch(`/api/tickets/${called.body._id}/completed`)
       .set("Authorization", authHeader());
@@ -236,5 +259,114 @@ describe("pause queue", () => {
       .set("Authorization", authHeader())
       .send({ paused: false });
     expect((await request(app).post("/api/tickets").send({ name: "Public" })).status).toBe(201);
+  });
+});
+
+describe("check-in, auto-missed and recall", () => {
+  beforeEach(() => {
+    redisMock.counter = 0;
+    redisMock.store.clear();
+    vi.clearAllMocks();
+  });
+
+  async function callOne() {
+    await request(app).post("/api/tickets").send({ name: "Patient" });
+    const called = await request(app).post("/api/queue/next").set("Authorization", authHeader());
+    return called.body._id as string;
+  }
+
+  it("requires a room before check-in", async () => {
+    const id = await callOne();
+    const res = await request(app)
+      .patch(`/api/tickets/${id}/check-in`)
+      .set("Authorization", authHeader());
+    expect(res.status).toBe(400);
+  });
+
+  it("auto-marks un-checked-in patients as missed after the configured time and frees the room", async () => {
+    const id = await callOne();
+    const room = await RoomModel.create({ name: "Room A", isActive: true });
+    await request(app)
+      .patch(`/api/tickets/${id}/room`)
+      .set("Authorization", authHeader())
+      .send({ roomId: room.id });
+
+    // admin sets 5 minutes; receptionists cannot change it
+    expect(
+      (
+        await request(app)
+          .put("/api/settings")
+          .set("Authorization", authHeader())
+          .send({ autoMissMinutes: 5 })
+      ).status,
+    ).toBe(403);
+    const set = await request(app)
+      .put("/api/settings")
+      .set("Authorization", authHeader("admin"))
+      .send({ autoMissMinutes: 5 });
+    expect(set.body).toMatchObject({ autoMissMinutes: 5 });
+
+    // not yet due
+    expect(await sweepNoShows(new Date(Date.now() + 4 * 60_000))).toBe(0);
+    expect((await TicketModel.findById(id))?.status).toBe("serving");
+
+    // due
+    expect(await sweepNoShows(new Date(Date.now() + 6 * 60_000))).toBe(1);
+    expect((await TicketModel.findById(id))?.status).toBe("missed");
+    expect((await RoomModel.findById(room.id))?.currentTicketId).toBeNull();
+  });
+
+  it("never auto-misses a checked-in patient, and 0 disables auto-missed", async () => {
+    const id = await callOne();
+    const room = await RoomModel.create({ name: "Room A", isActive: true });
+    await request(app)
+      .patch(`/api/tickets/${id}/room`)
+      .set("Authorization", authHeader())
+      .send({ roomId: room.id });
+    await request(app).patch(`/api/tickets/${id}/check-in`).set("Authorization", authHeader());
+    await request(app)
+      .put("/api/settings")
+      .set("Authorization", authHeader("admin"))
+      .send({ autoMissMinutes: 1 });
+    expect(await sweepNoShows(new Date(Date.now() + 60 * 60_000))).toBe(0);
+
+    const id2 = await callOne();
+    await request(app)
+      .put("/api/settings")
+      .set("Authorization", authHeader("admin"))
+      .send({ autoMissMinutes: 0 });
+    expect(await sweepNoShows(new Date(Date.now() + 60 * 60_000))).toBe(0);
+    expect((await TicketModel.findById(id2))?.status).toBe("serving");
+  });
+
+  it("lets a missed patient be called again", async () => {
+    const id = await callOne();
+    await request(app).patch(`/api/tickets/${id}/missed`).set("Authorization", authHeader());
+    const recalled = await request(app)
+      .patch(`/api/tickets/${id}/recall`)
+      .set("Authorization", authHeader());
+    expect(recalled.status).toBe(200);
+    expect(recalled.body).toMatchObject({ status: "serving", checkedInAt: null, roomId: null });
+    // only missed tickets can be recalled
+    expect(
+      (await request(app).patch(`/api/tickets/${id}/recall`).set("Authorization", authHeader()))
+        .status,
+    ).toBe(400);
+  });
+});
+
+describe("estimated wait setting", () => {
+  it("uses the admin-configured minutes per patient", async () => {
+    redisMock.counter = 0;
+    await request(app).post("/api/tickets").send({ name: "First" });
+    const agent = request.agent(app);
+    await agent.post("/api/tickets").send({ name: "Second" });
+    await request(app)
+      .put("/api/settings")
+      .set("Authorization", authHeader("admin"))
+      .send({ avgServiceMinutes: 15 });
+    const mine = await agent.get("/api/tickets/my");
+    expect(mine.body.ahead).toBe(1);
+    expect(mine.body.estimatedWaitMinutes).toBe(15);
   });
 });

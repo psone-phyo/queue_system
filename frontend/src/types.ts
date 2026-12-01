@@ -18,6 +18,7 @@ export interface Ticket {
   queueDate: string;
   joinedAt: string;
   calledAt?: string | null;
+  checkedInAt?: string | null;
   completedAt?: string | null;
   roomId?: string | Room | null;
 }

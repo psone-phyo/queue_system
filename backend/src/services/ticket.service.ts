@@ -3,8 +3,7 @@ import { TicketModel } from "../models/ticket.model";
 import { redis } from "../config/redis";
 import { AppError } from "../utils/appError";
 import { isQueuePaused } from "./queue.service";
-
-const AVG_SERVICE_MINUTES = 5; // placeholder average per patient
+import { getAvgServiceMinutes } from "./settings.service";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -73,7 +72,7 @@ export async function getMyTicket(token: string) {
     number: { $lt: ticket.number },
   });
 
-  const estimatedWaitMinutes = ahead * AVG_SERVICE_MINUTES; // Q14
+  const estimatedWaitMinutes = ahead * (await getAvgServiceMinutes()); // Q14
 
   return { ticket, ahead, estimatedWaitMinutes };
 }

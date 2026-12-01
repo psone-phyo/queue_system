@@ -34,6 +34,18 @@ router.patch(
   queueController.assignRoom,
 );
 router.patch(
+  "/:id/check-in",
+  ...staffOnly,
+  validate(ticketParamsSchema, "params"),
+  queueController.checkIn,
+);
+router.patch(
+  "/:id/recall",
+  ...staffOnly,
+  validate(ticketParamsSchema, "params"),
+  queueController.recallMissed,
+);
+router.patch(
   "/:id/missed",
   ...staffOnly,
   validate(ticketParamsSchema, "params"),
