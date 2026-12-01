@@ -111,7 +111,7 @@ export function PatientTicketPage() {
           </div>
         </div>
         {ticket.status === "serving" && (
-          <div className="mx-6 mb-6 flex items-center gap-3 rounded-2xl bg-clinic-50 px-5 py-4 text-sm text-clinic-900 sm:mx-10">
+          <div className="mx-6 mb-6 mt-6 flex items-center gap-3 rounded-2xl bg-clinic-50 px-5 py-4 text-sm text-clinic-900 sm:mx-10">
             <BellRing size={18} className="text-clinic-700" />
             <span>
               <b>It’s your turn.</b> Please head to {currentRoom ?? "the front desk"}.
@@ -121,7 +121,7 @@ export function PatientTicketPage() {
         {(ticket.status === "completed" ||
           ticket.status === "missed" ||
           ticket.status === "removed") && (
-          <div className="mx-6 mb-6 rounded-2xl bg-slate-50 px-5 py-4 text-sm text-slate-600 sm:mx-10">
+          <div className="mx-6 mb-6 mt-6 rounded-2xl bg-slate-50 px-5 py-4 text-sm text-slate-600 sm:mx-10">
             {statusLabel(ticket.status)}. If you need help, please speak with reception.
           </div>
         )}

@@ -1,6 +1,18 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Check, CircleAlert, Plus, ShieldCheck, Users } from "lucide-react";
+import {
+  Ban,
+  Check,
+  CircleAlert,
+  KeyRound,
+  Pencil,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { api } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 
 interface TeamMember {
   _id: string;
@@ -12,6 +24,15 @@ interface TeamMember {
 }
 
 export function TeamPage() {
+  const { staff: me } = useAuth();
+  const [busyId, setBusyId] = useState("");
+  const [dialog, setDialog] = useState<{ person: TeamMember; mode: "edit" | "password" } | null>(
+    null,
+  );
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [dialogError, setDialogError] = useState("");
   const [staff, setStaff] = useState<TeamMember[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -31,6 +52,81 @@ export function TeamPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function manage(person: TeamMember, operation: () => Promise<unknown>, success: string) {
+    setBusyId(person._id);
+    setError("");
+    setMessage("");
+    try {
+      await operation();
+      setMessage(success);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That action could not be completed.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  function toggleActive(person: TeamMember) {
+    const next = !person.isActive;
+    void manage(
+      person,
+      () =>
+        api(`/api/staff/${person._id}/active`, {
+          method: "PATCH",
+          body: JSON.stringify({ isActive: next }),
+        }),
+      `${person.name} ${next ? "reactivated" : "deactivated"}.`,
+    );
+  }
+
+  function openDialog(person: TeamMember, mode: "edit" | "password") {
+    setDialog({ person, mode });
+    setEditName(person.name);
+    setEditEmail(person.email);
+    setNewPassword("");
+    setDialogError("");
+  }
+
+  async function submitDialog(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dialog) return;
+    const { person, mode } = dialog;
+    setBusyId(person._id);
+    setDialogError("");
+    try {
+      if (mode === "edit") {
+        await api(`/api/staff/${person._id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name: editName, email: editEmail }),
+        });
+        setMessage(`${editName.trim()} updated.`);
+      } else {
+        await api(`/api/staff/${person._id}/password`, {
+          method: "PATCH",
+          body: JSON.stringify({ password: newPassword }),
+        });
+        setMessage(`New password set for ${person.name}. They have been signed out.`);
+      }
+      setError("");
+      setDialog(null);
+      await load();
+    } catch (err) {
+      setDialogError(err instanceof Error ? err.message : "That action could not be completed.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  function deletePerson(person: TeamMember) {
+    if (!window.confirm(`Permanently delete ${person.name}? This cannot be undone.`)) return;
+    void manage(
+      person,
+      () => api(`/api/staff/${person._id}`, { method: "DELETE" }),
+      `${person.name} deleted.`,
+    );
+  }
 
   async function createStaff(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,6 +196,50 @@ export function TeamPage() {
                 <span className="hidden rounded-full bg-clinic-50 px-2.5 py-1 text-[10px] font-semibold capitalize text-clinic-700 sm:inline-flex">
                   {person.role}
                 </span>
+                {person.role !== "admin" && person._id !== me?.id && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => openDialog(person, "edit")}
+                      aria-label={`Edit ${person.name}`}
+                      title="Edit name and email"
+                      className="small-action w-[34px] justify-center !px-0"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      onClick={() => openDialog(person, "password")}
+                      aria-label={`Set a new password for ${person.name}`}
+                      title="Set a new password"
+                      className="small-action w-[34px] justify-center !px-0"
+                    >
+                      <KeyRound size={14} />
+                    </button>
+                    <button
+                      disabled={busyId === person._id}
+                      onClick={() => toggleActive(person)}
+                      className="small-action"
+                    >
+                      {person.isActive ? (
+                        <>
+                          <Ban size={13} /> Deactivate
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw size={13} /> Activate
+                        </>
+                      )}
+                    </button>
+                    <button
+                      disabled={busyId === person._id}
+                      onClick={() => deletePerson(person)}
+                      aria-label={`Delete ${person.name}`}
+                      title="Delete account"
+                      className="small-action small-action-pause w-[34px] justify-center !px-0"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )}
                 <span
                   className={`h-2 w-2 rounded-full ${person.isActive ? "bg-clinic-500" : "bg-slate-300"}`}
                   title={person.isActive ? "Active" : "Inactive"}
@@ -127,7 +267,7 @@ export function TeamPage() {
                 htmlFor="staff-name"
                 className="mb-1.5 block text-xs font-semibold text-slate-500"
               >
-                Full name
+                Name
               </label>
               <input
                 id="staff-name"
@@ -144,7 +284,7 @@ export function TeamPage() {
                 htmlFor="staff-email"
                 className="mb-1.5 block text-xs font-semibold text-slate-500"
               >
-                Work email
+                Email
               </label>
               <input
                 id="staff-email"
@@ -161,7 +301,7 @@ export function TeamPage() {
                 htmlFor="staff-password"
                 className="mb-1.5 block text-xs font-semibold text-slate-500"
               >
-                Temporary password
+                Password
               </label>
               <input
                 id="staff-password"
@@ -189,6 +329,102 @@ export function TeamPage() {
           </p>
         </section>
       </div>
+      {dialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="staff-dialog-title"
+          onClick={() => setDialog(null)}
+        >
+          <form
+            onSubmit={(event) => void submitDialog(event)}
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-soft"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="staff-dialog-title" className="text-lg font-semibold text-slate-800">
+              {dialog.mode === "edit" ? "Edit account" : "Set a new password"}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">{dialog.person.name}</p>
+            {dialogError && (
+              <div
+                role="alert"
+                className="mt-4 flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2.5 text-sm text-rose-700"
+              >
+                <CircleAlert size={15} />
+                {dialogError}
+              </div>
+            )}
+            {dialog.mode === "edit" ? (
+              <div className="mt-5 space-y-4">
+                <div>
+                  <label
+                    htmlFor="edit-name"
+                    className="mb-1.5 block text-xs font-semibold text-slate-500"
+                  >
+                    Name
+                  </label>
+                  <input
+                    id="edit-name"
+                    required
+                    maxLength={100}
+                    value={editName}
+                    onChange={(event) => setEditName(event.target.value)}
+                    className="text-input"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-email"
+                    className="mb-1.5 block text-xs font-semibold text-slate-500"
+                  >
+                    Email
+                  </label>
+                  <input
+                    id="edit-email"
+                    required
+                    type="email"
+                    value={editEmail}
+                    onChange={(event) => setEditEmail(event.target.value)}
+                    className="text-input"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="mt-5">
+                <label
+                  htmlFor="new-password"
+                  className="mb-1.5 block text-xs font-semibold text-slate-500"
+                >
+                  New password
+                </label>
+                <input
+                  id="new-password"
+                  required
+                  minLength={8}
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  className="text-input"
+                  placeholder="At least 8 characters"
+                />
+                <p className="mt-2 text-xs text-slate-400">
+                  They will be signed out and must log in with the new password.
+                </p>
+              </div>
+            )}
+            <div className="mt-6 flex justify-end gap-2">
+              <button type="button" onClick={() => setDialog(null)} className="secondary-button">
+                Cancel
+              </button>
+              <button disabled={busyId === dialog.person._id} className="primary-button">
+                {dialog.mode === "edit" ? "Save changes" : "Set password"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

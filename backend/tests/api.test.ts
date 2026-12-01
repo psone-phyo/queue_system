@@ -12,6 +12,7 @@ const redisMock = vi.hoisted(() => ({
     redisMock.store.set(k, v);
     return "OK";
   }),
+  scan: vi.fn(async () => ["0", []]),
   eval: vi.fn(async () => 1),
   del: vi.fn(async (k: string) => {
     redisMock.store.delete(k);
@@ -368,5 +369,143 @@ describe("estimated wait setting", () => {
     const mine = await agent.get("/api/tickets/my");
     expect(mine.body.ahead).toBe(1);
     expect(mine.body.estimatedWaitMinutes).toBe(15);
+  });
+});
+
+describe("managing staff accounts", () => {
+  async function createReceptionist(email = "rec@example.com") {
+    const res = await request(app)
+      .post("/api/staff")
+      .set("Authorization", authHeader("admin"))
+      .send({ name: "Rec", email, password: "a-strong-password" });
+    return res.body.id as string;
+  }
+
+  it("deactivating locks the receptionist out immediately; reactivating restores access", async () => {
+    const id = await createReceptionist();
+    const token = jwt.sign({ sub: id, role: "receptionist", name: "Rec" }, env.JWT_ACCESS_SECRET);
+    const asRec = () => request(app).get("/api/queue").set("Authorization", `Bearer ${token}`);
+    expect((await asRec()).status).toBe(200);
+
+    const off = await request(app)
+      .patch(`/api/staff/${id}/active`)
+      .set("Authorization", authHeader("admin"))
+      .send({ isActive: false });
+    expect(off.status).toBe(200);
+    expect(off.body.isActive).toBe(false);
+    expect((await asRec()).status).toBe(401);
+
+    await request(app)
+      .patch(`/api/staff/${id}/active`)
+      .set("Authorization", authHeader("admin"))
+      .send({ isActive: true });
+    expect((await asRec()).status).toBe(200);
+  });
+
+  it("permanently deletes a receptionist and blocks their token", async () => {
+    const id = await createReceptionist();
+    const token = jwt.sign({ sub: id, role: "receptionist", name: "Rec" }, env.JWT_ACCESS_SECRET);
+    const del = await request(app)
+      .delete(`/api/staff/${id}`)
+      .set("Authorization", authHeader("admin"));
+    expect(del.status).toBe(204);
+    expect(await UserModel.findById(id)).toBeNull();
+    expect(
+      (await request(app).get("/api/queue").set("Authorization", `Bearer ${token}`)).status,
+    ).toBe(401);
+  });
+
+  it("protects admins and the acting account, and is admin-only", async () => {
+    const id = await createReceptionist();
+    // receptionists cannot manage staff
+    expect(
+      (await request(app).delete(`/api/staff/${id}`).set("Authorization", authHeader())).status,
+    ).toBe(403);
+    // cannot touch yourself
+    expect(
+      (
+        await request(app)
+          .delete("/api/staff/507f1f77bcf86cd799439011")
+          .set("Authorization", authHeader("admin"))
+      ).status,
+    ).toBe(400);
+    // cannot touch another admin
+    const other = await UserModel.create({
+      name: "Other Admin",
+      email: "other@example.com",
+      password: "x",
+      role: "admin",
+    });
+    expect(
+      (
+        await request(app)
+          .patch(`/api/staff/${other.id}/active`)
+          .set("Authorization", authHeader("admin"))
+          .send({ isActive: false })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await request(app).delete("/api/staff/not-an-id").set("Authorization", authHeader("admin")))
+        .status,
+    ).toBe(400);
+  });
+});
+
+describe("editing staff accounts", () => {
+  it("changes name/email and resets the password separately", async () => {
+    const created = await request(app)
+      .post("/api/staff")
+      .set("Authorization", authHeader("admin"))
+      .send({ name: "Rec", email: "rec@example.com", password: "old-password-1" });
+    const id = created.body.id as string;
+    await request(app)
+      .post("/api/staff")
+      .set("Authorization", authHeader("admin"))
+      .send({ name: "Other", email: "taken@example.com", password: "old-password-1" });
+
+    const edited = await request(app)
+      .patch(`/api/staff/${id}`)
+      .set("Authorization", authHeader("admin"))
+      .send({ name: "New Name", email: "NEW@example.com" });
+    expect(edited.status).toBe(200);
+    expect(edited.body).toMatchObject({ name: "New Name", email: "new@example.com" });
+    expect(
+      (
+        await request(app)
+          .patch(`/api/staff/${id}`)
+          .set("Authorization", authHeader("admin"))
+          .send({ name: "New Name", email: "taken@example.com" })
+      ).status,
+    ).toBe(409);
+
+    const before = (await UserModel.findById(id).select("+password"))?.password;
+    expect(
+      (
+        await request(app)
+          .patch(`/api/staff/${id}/password`)
+          .set("Authorization", authHeader("admin"))
+          .send({ password: "short" })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .patch(`/api/staff/${id}/password`)
+          .set("Authorization", authHeader("admin"))
+          .send({ password: "brand-new-password" })
+      ).status,
+    ).toBe(204);
+    const after = (await UserModel.findById(id).select("+password"))?.password;
+    expect(after).not.toBe(before);
+    expect(after).not.toBe("brand-new-password");
+    // receptionists cannot do it
+    expect(
+      (
+        await request(app)
+          .patch(`/api/staff/${id}/password`)
+          .set("Authorization", authHeader())
+          .send({ password: "brand-new-password" })
+      ).status,
+    ).toBe(403);
   });
 });

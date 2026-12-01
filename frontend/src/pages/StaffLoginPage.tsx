@@ -78,7 +78,7 @@ export function StaffLoginPage() {
           <form onSubmit={(event) => void login(event)} className="mt-7 space-y-4">
             <div>
               <label className="mb-2 block text-sm font-medium text-slate-600" htmlFor="email">
-                Work email
+                Email
               </label>
               <div className="relative">
                 <Mail className="input-icon" size={17} />
