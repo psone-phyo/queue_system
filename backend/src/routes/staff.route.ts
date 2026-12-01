@@ -10,7 +10,7 @@ const router = Router();
 // All staff-management routes require admin role
 router.use(requireAuth, requireRole("admin"));
 
-router.get("/",  staffController.list);                              // list all staff
+router.get("/", staffController.list); // list all staff
 router.post("/", validate(createStaffSchema), staffController.create); // Q31
 
 export default router;

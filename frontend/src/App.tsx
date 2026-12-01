@@ -12,23 +12,25 @@ import { StaffLoginPage } from "./pages/StaffLoginPage";
 import { TeamPage } from "./pages/TeamPage";
 
 export default function App() {
-  return <Routes>
-    <Route element={<PublicLayout />}>
-      <Route index element={<JoinPage />} />
-      <Route path="ticket" element={<PatientTicketPage />} />
-    </Route>
-    <Route path="display" element={<DisplayPage />} />
-    <Route path="staff/login" element={<StaffLoginPage />} />
-    <Route element={<ProtectedRoute />}>
-      <Route path="staff" element={<StaffLayout />}>
-        <Route index element={<QueueDeskPage />} />
-        <Route element={<ProtectedRoute admin />}>
-          <Route path="overview" element={<OverviewPage />} />
-          <Route path="rooms" element={<RoomsPage />} />
-          <Route path="team" element={<TeamPage />} />
+  return (
+    <Routes>
+      <Route element={<PublicLayout />}>
+        <Route index element={<JoinPage />} />
+        <Route path="ticket" element={<PatientTicketPage />} />
+      </Route>
+      <Route path="display" element={<DisplayPage />} />
+      <Route path="staff/login" element={<StaffLoginPage />} />
+      <Route element={<ProtectedRoute />}>
+        <Route path="staff" element={<StaffLayout />}>
+          <Route index element={<QueueDeskPage />} />
+          <Route element={<ProtectedRoute admin />}>
+            <Route path="overview" element={<OverviewPage />} />
+            <Route path="rooms" element={<RoomsPage />} />
+            <Route path="team" element={<TeamPage />} />
+          </Route>
         </Route>
       </Route>
-    </Route>
-    <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes>;
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
 }

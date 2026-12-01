@@ -30,13 +30,19 @@ describe("receptionist queue desk", () => {
   beforeEach(() => {
     vi.mocked(api).mockReset();
     const queue: Ticket[] = [{ ...ticket }];
-    const rooms: Room[] = [{ _id: "room-1", name: "Room A", isActive: true, currentTicketId: null }, { _id: "room-2", name: "Room B", isActive: true, currentTicketId: "other" }];
+    const rooms: Room[] = [
+      { _id: "room-1", name: "Room A", isActive: true, currentTicketId: null },
+      { _id: "room-2", name: "Room B", isActive: true, currentTicketId: "other" },
+    ];
     vi.mocked(api).mockImplementation((async (path: string, init?: RequestInit) => {
       if (path === "/api/queue/next" && init?.method === "POST") {
         queue[0] = { ...queue[0], status: "serving" };
         return queue[0];
       }
-      if (path === "/api/tickets/ticket-1/room") { queue[0] = { ...queue[0], roomId: { _id: "room-1", name: "Room A", isActive: true } }; return queue[0]; }
+      if (path === "/api/tickets/ticket-1/room") {
+        queue[0] = { ...queue[0], roomId: { _id: "room-1", name: "Room A", isActive: true } };
+        return queue[0];
+      }
       if (path === "/api/queue") return [...queue];
       if (path === "/api/rooms") return rooms;
       throw new Error(`Unexpected API call: ${path}`);

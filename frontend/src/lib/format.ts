@@ -20,5 +20,9 @@ export function statusLabel(status: TicketStatus) {
 }
 
 export function formatDate(date: Date) {
-  return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).format(date);
 }

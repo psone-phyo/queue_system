@@ -32,7 +32,7 @@ function signAccessToken(payload: { id: string; role: Role; name: string }) {
   return jwt.sign(
     { sub: payload.id, role: payload.role, name: payload.name },
     env.JWT_ACCESS_SECRET,
-    { expiresIn: env.JWT_ACCESS_EXPIRES_IN as any }
+    { expiresIn: env.JWT_ACCESS_EXPIRES_IN as any },
   );
 }
 
@@ -42,11 +42,9 @@ function signAccessToken(payload: { id: string; role: Role; name: string }) {
  * We embed a random tokenId so we can identify and revoke this exact token in Redis.
  */
 function signRefreshToken(payload: { id: string; tokenId: string }) {
-  return jwt.sign(
-    { sub: payload.id, tid: payload.tokenId },
-    env.JWT_REFRESH_SECRET,
-    { expiresIn: env.JWT_REFRESH_EXPIRES_IN as any }
-  );
+  return jwt.sign({ sub: payload.id, tid: payload.tokenId }, env.JWT_REFRESH_SECRET, {
+    expiresIn: env.JWT_REFRESH_EXPIRES_IN as any,
+  });
 }
 
 /**
@@ -68,7 +66,7 @@ async function storeRefreshToken(userId: string, tokenId: string, rawToken: stri
 async function verifyStoredRefreshToken(
   userId: string,
   tokenId: string,
-  rawToken: string
+  rawToken: string,
 ): Promise<boolean> {
   const stored = await redis.get(redisKey(userId, tokenId));
   if (!stored) return false;

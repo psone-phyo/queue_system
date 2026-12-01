@@ -6,9 +6,17 @@ const redisMock = vi.hoisted(() => ({
   counter: 0,
   incr: vi.fn(async () => ++redisMock.counter),
   expire: vi.fn(async () => 1),
-  set: vi.fn(async () => "OK"),
+  store: new Map<string, string>(),
+  get: vi.fn(async (k: string) => redisMock.store.get(k) ?? null),
+  set: vi.fn(async (k: string, v: string) => {
+    redisMock.store.set(k, v);
+    return "OK";
+  }),
   eval: vi.fn(async () => 1),
-  del: vi.fn(async () => 1),
+  del: vi.fn(async (k: string) => {
+    redisMock.store.delete(k);
+    return 1;
+  }),
 }));
 
 vi.mock("../src/config/redis", () => ({ redis: redisMock }));
@@ -20,7 +28,10 @@ import { RoomModel } from "../src/models/room.model";
 import { UserModel } from "../src/models/user.model";
 
 function tokenFor(role: "admin" | "receptionist" = "receptionist") {
-  return jwt.sign({ sub: "507f1f77bcf86cd799439011", role, name: "Test Staff" }, env.JWT_ACCESS_SECRET);
+  return jwt.sign(
+    { sub: "507f1f77bcf86cd799439011", role, name: "Test Staff" },
+    env.JWT_ACCESS_SECRET,
+  );
 }
 
 function authHeader(role: "admin" | "receptionist" = "receptionist") {
@@ -30,6 +41,7 @@ function authHeader(role: "admin" | "receptionist" = "receptionist") {
 describe("ticket APIs", () => {
   beforeEach(() => {
     redisMock.counter = 0;
+    redisMock.store.clear();
     vi.clearAllMocks();
   });
 
@@ -63,26 +75,42 @@ describe("ticket APIs", () => {
   });
 
   it("allows authenticated staff to add walk-ins without setting a patient cookie", async () => {
-    const response = await request(app).post("/api/tickets").set("Authorization", authHeader()).send({ name: "Walk In" });
+    const response = await request(app)
+      .post("/api/tickets")
+      .set("Authorization", authHeader())
+      .send({ name: "Walk In" });
     expect(response.status).toBe(201);
     expect(response.body.ticket.source).toBe("walk-in");
     expect(response.body.token).toBeTruthy();
     expect(response.headers["set-cookie"]).toBeUndefined();
-    expect((await request(app).post("/api/tickets").send({ name: "Unauthorized Walk In" })).status).toBe(201);
+    expect(
+      (await request(app).post("/api/tickets").send({ name: "Unauthorized Walk In" })).status,
+    ).toBe(201);
   });
 });
 
 describe("queue APIs", () => {
   beforeEach(() => {
     redisMock.counter = 0;
+    redisMock.store.clear();
     vi.clearAllMocks();
   });
 
   it("protects staff queue listing and validates status filters", async () => {
     expect((await request(app).get("/api/queue")).status).toBe(401);
-    expect((await request(app).get("/api/queue").set("Authorization", authHeader()).query({ status: "unknown" })).status).toBe(400);
+    expect(
+      (
+        await request(app)
+          .get("/api/queue")
+          .set("Authorization", authHeader())
+          .query({ status: "unknown" })
+      ).status,
+    ).toBe(400);
     await request(app).post("/api/tickets").send({ name: "Queue Patient" });
-    const listed = await request(app).get("/api/queue").set("Authorization", authHeader()).query({ status: "waiting" });
+    const listed = await request(app)
+      .get("/api/queue")
+      .set("Authorization", authHeader())
+      .query({ status: "waiting" });
     expect(listed.status).toBe(200);
     expect(listed.body).toHaveLength(1);
   });
@@ -95,12 +123,17 @@ describe("queue APIs", () => {
     expect(called.status).toBe(200);
     expect(called.body.status).toBe("serving");
 
-    const assigned = await request(app).patch(`/api/tickets/${called.body._id}/room`).set("Authorization", authHeader()).send({ roomId: room.id });
+    const assigned = await request(app)
+      .patch(`/api/tickets/${called.body._id}/room`)
+      .set("Authorization", authHeader())
+      .send({ roomId: room.id });
     expect(assigned.status).toBe(200);
     expect(assigned.body.roomId.name).toBe("Room A");
     expect((await RoomModel.findById(room.id))?.currentTicketId?.toString()).toBe(called.body._id);
 
-    const completed = await request(app).patch(`/api/tickets/${called.body._id}/completed`).set("Authorization", authHeader());
+    const completed = await request(app)
+      .patch(`/api/tickets/${called.body._id}/completed`)
+      .set("Authorization", authHeader());
     expect(completed.status).toBe(200);
     expect(completed.body.status).toBe("completed");
     expect((await RoomModel.findById(room.id))?.currentTicketId).toBeNull();
@@ -109,11 +142,22 @@ describe("queue APIs", () => {
   it("supports missed and removed transitions and exposes public display data", async () => {
     await request(app).post("/api/tickets").send({ name: "Missed Patient" });
     const called = await request(app).post("/api/queue/next").set("Authorization", authHeader());
-    expect((await request(app).patch(`/api/tickets/${called.body._id}/missed`).set("Authorization", authHeader())).body.status).toBe("missed");
+    expect(
+      (
+        await request(app)
+          .patch(`/api/tickets/${called.body._id}/missed`)
+          .set("Authorization", authHeader())
+      ).body.status,
+    ).toBe("missed");
 
     await request(app).post("/api/tickets").send({ name: "Skipped Patient" });
-    const queue = await request(app).get("/api/queue").set("Authorization", authHeader()).query({ status: "waiting" });
-    const removed = await request(app).patch(`/api/tickets/${queue.body[0]._id}/remove`).set("Authorization", authHeader());
+    const queue = await request(app)
+      .get("/api/queue")
+      .set("Authorization", authHeader())
+      .query({ status: "waiting" });
+    const removed = await request(app)
+      .patch(`/api/tickets/${queue.body[0]._id}/remove`)
+      .set("Authorization", authHeader());
     expect(removed.body.status).toBe("removed");
 
     const display = await request(app).get("/api/queue/display");
@@ -124,31 +168,73 @@ describe("queue APIs", () => {
 
 describe("staff, stats, and QR APIs", () => {
   it("restricts staff management to admins and creates receptionists with hashed passwords", async () => {
-    expect((await request(app).get("/api/staff").set("Authorization", authHeader())).status).toBe(403);
-    const created = await request(app).post("/api/staff").set("Authorization", authHeader("admin")).send({
-      name: "Front Desk",
-      email: "FRONT@example.com",
-      password: "a-strong-password",
-    });
+    expect((await request(app).get("/api/staff").set("Authorization", authHeader())).status).toBe(
+      403,
+    );
+    const created = await request(app)
+      .post("/api/staff")
+      .set("Authorization", authHeader("admin"))
+      .send({
+        name: "Front Desk",
+        email: "FRONT@example.com",
+        password: "a-strong-password",
+      });
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({ email: "front@example.com", role: "receptionist" });
     expect(created.body).not.toHaveProperty("password");
     const stored = await UserModel.findOne({ email: "front@example.com" }).select("+password");
     expect(stored?.password).not.toBe("a-strong-password");
 
-    const duplicate = await request(app).post("/api/staff").set("Authorization", authHeader("admin")).send({
-      name: "Duplicate",
-      email: "front@example.com",
-      password: "a-strong-password",
-    });
+    const duplicate = await request(app)
+      .post("/api/staff")
+      .set("Authorization", authHeader("admin"))
+      .send({
+        name: "Duplicate",
+        email: "front@example.com",
+        password: "a-strong-password",
+      });
     expect(duplicate.status).toBe(409);
   });
 
   it("exposes public QR URL and protects admin statistics", async () => {
     expect((await request(app).get("/api/qr")).body.url).toBe(`${env.CLIENT_URL}/join`);
-    expect((await request(app).get("/api/stats").set("Authorization", authHeader())).status).toBe(403);
-    const adminStats = await request(app).get("/api/stats").set("Authorization", authHeader("admin"));
+    expect((await request(app).get("/api/stats").set("Authorization", authHeader())).status).toBe(
+      403,
+    );
+    const adminStats = await request(app)
+      .get("/api/stats")
+      .set("Authorization", authHeader("admin"));
     expect(adminStats.status).toBe(200);
     expect(adminStats.body).toMatchObject({ total: 0, waiting: 0, completed: 0 });
+  });
+});
+
+describe("pause queue", () => {
+  it("blocks public and walk-in joins while paused, and allows them after resume", async () => {
+    redisMock.store.clear();
+    expect((await request(app).patch("/api/queue/pause").send({ paused: true })).status).toBe(401);
+    expect(
+      (
+        await request(app)
+          .patch("/api/queue/pause")
+          .set("Authorization", authHeader())
+          .send({ paused: true })
+      ).body,
+    ).toEqual({ paused: true });
+    expect((await request(app).get("/api/queue/state")).body).toEqual({ paused: true });
+    expect((await request(app).post("/api/tickets").send({ name: "Public" })).status).toBe(403);
+    expect(
+      (
+        await request(app)
+          .post("/api/tickets")
+          .set("Authorization", authHeader())
+          .send({ name: "Walk" })
+      ).status,
+    ).toBe(403);
+    await request(app)
+      .patch("/api/queue/pause")
+      .set("Authorization", authHeader())
+      .send({ paused: false });
+    expect((await request(app).post("/api/tickets").send({ name: "Public" })).status).toBe(201);
   });
 });

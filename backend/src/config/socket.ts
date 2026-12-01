@@ -26,7 +26,7 @@ export function initSocket(server: HTTPServer): SocketIOServer {
         .split(";")
         .map((part) => part.trim().split(/=(.*)/s).slice(0, 2))
         .filter(([key, value]) => key && value !== undefined)
-        .map(([key, value]) => [key, decodeURIComponent(value)])
+        .map(([key, value]) => [key, decodeURIComponent(value)]),
     );
     const patientToken = cookies.queue_ticket;
     if (patientToken) socket.join(`patient:${patientToken}`);
@@ -63,6 +63,7 @@ export function initSocket(server: HTTPServer): SocketIOServer {
  * Throws if called before initSocket (guards against accidental early use).
  */
 export function getIO(): SocketIOServer {
-  if (!io) throw new Error("Socket.io not initialised — call initSocket(server) in server.ts first");
+  if (!io)
+    throw new Error("Socket.io not initialised — call initSocket(server) in server.ts first");
   return io;
 }

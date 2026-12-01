@@ -8,7 +8,7 @@ declare global {
       // Set by requireAuth after a valid JWT is verified.
       // Optional because public routes don't have an authenticated staff user.
       staff?: {
-        id: string;       // MongoDB _id as string
+        id: string; // MongoDB _id as string
         role: Role;
         name: string;
       };

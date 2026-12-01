@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { TicketModel } from "../models/ticket.model";
 import { redis } from "../config/redis";
 import { AppError } from "../utils/appError";
+import { isQueuePaused } from "./queue.service";
 
 const AVG_SERVICE_MINUTES = 5; // placeholder average per patient
 
@@ -32,6 +33,9 @@ async function nextNumber(date: string): Promise<number> {
  * Returns the saved ticket plus the raw token (used to set the restore cookie).
  */
 export async function joinQueue(name: string, source: "qr" | "walk-in") {
+  if (await isQueuePaused()) {
+    throw new AppError(403, "The queue is currently paused. Please check with the front desk.");
+  }
   const queueDate = getTodayDate();
   const number = await nextNumber(queueDate);
   const displayNumber = formatDisplay(number);
@@ -56,9 +60,7 @@ export async function joinQueue(name: string, source: "qr" | "walk-in") {
  * Used by GET /api/tickets/my and the join restore flow.
  */
 export async function getMyTicket(token: string) {
-  const ticket = await TicketModel.findOne({ token })
-    .populate("roomId", "name")
-    .lean();
+  const ticket = await TicketModel.findOne({ token }).populate("roomId", "name").lean();
 
   if (!ticket) throw new AppError(404, "Ticket not found");
   // Tickets from a previous day are expired — numbers reset daily

@@ -19,7 +19,7 @@ async function refreshToken() {
     body: "{}",
   });
   if (!response.ok) return false;
-  const data = await response.json() as { accessToken: string };
+  const data = (await response.json()) as { accessToken: string };
   accessToken = data.accessToken;
   return true;
 }
@@ -37,7 +37,7 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
     }
   }
 
-  const payload = await response.json().catch(() => ({})) as { message?: string };
+  const payload = (await response.json().catch(() => ({}))) as { message?: string };
   if (!response.ok) throw new Error(payload.message ?? `Request failed (${response.status})`);
   return payload as T;
 }

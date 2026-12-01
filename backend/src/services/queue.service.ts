@@ -25,14 +25,26 @@ function emit(rooms: string[], event: string, data: unknown) {
 
 // ─── Exports ──────────────────────────────────────────────────────────────────
 
+const pauseKey = () => `queue:paused:${getTodayDate()}`;
+
+/** Whether new tickets are blocked today. The key is date-scoped, so a pause resets itself tomorrow. */
+export async function isQueuePaused(): Promise<boolean> {
+  return (await redis.get(pauseKey())) === "1";
+}
+
+/** PATCH /api/queue/pause — pause or resume new sign-ups (public + walk-in) */
+export async function setQueuePaused(paused: boolean) {
+  if (paused) await redis.set(pauseKey(), "1", "EX", 2 * 24 * 60 * 60);
+  else await redis.del(pauseKey());
+  emit(["dashboard", "display"], "queue:updated", {});
+  return { paused };
+}
+
 /** GET /api/queue — today's ticket list, optionally filtered by status (Q23) */
 export async function getQueue(status?: string) {
   const filter: Record<string, unknown> = { queueDate: getTodayDate() };
   if (status) filter.status = status;
-  return TicketModel.find(filter)
-    .sort({ number: 1 })
-    .populate("roomId", "name")
-    .lean();
+  return TicketModel.find(filter).sort({ number: 1 }).populate("roomId", "name").lean();
 }
 
 /**
@@ -60,9 +72,16 @@ export async function callNext(staffId: string) {
     ticket.handledBy = new Types.ObjectId(staffId) as any;
     await ticket.save();
 
-    emit(["display"], "ticket:called", { ticketId: ticket._id, displayNumber: ticket.displayNumber, number: ticket.number });
+    emit(["display"], "ticket:called", {
+      ticketId: ticket._id,
+      displayNumber: ticket.displayNumber,
+      number: ticket.number,
+    });
     emit(["dashboard"], "queue:updated", {});
-    emit([`patient:${ticket.token}`], "ticket:status", { status: "serving", displayNumber: ticket.displayNumber });
+    emit([`patient:${ticket.token}`], "ticket:status", {
+      status: "serving",
+      displayNumber: ticket.displayNumber,
+    });
 
     return ticket;
   } finally {
@@ -70,7 +89,7 @@ export async function callNext(staffId: string) {
       "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
       1,
       LOCK,
-      lockToken
+      lockToken,
     );
   }
 }
@@ -79,24 +98,34 @@ export async function callNext(staffId: string) {
 export async function assignRoom(ticketId: string, roomId: string, staffId: string) {
   const ticket = await TicketModel.findById(ticketId);
   if (!ticket) throw new AppError(404, "Ticket not found");
-  if (ticket.status !== "serving") throw new AppError(400, "Can only assign a room to a serving ticket");
+  if (ticket.status !== "serving")
+    throw new AppError(400, "Can only assign a room to a serving ticket");
 
   const room = await RoomModel.findById(roomId);
   if (!room || !room.isActive) throw new AppError(404, "Room not found or inactive");
 
   // Free the room if it is still held by a ticket from a previous day (never completed)
   if (room.currentTicketId && !room.currentTicketId.equals(ticket._id)) {
-    const holder = await TicketModel.findById(room.currentTicketId).select("queueDate status").lean();
+    const holder = await TicketModel.findById(room.currentTicketId)
+      .select("queueDate status")
+      .lean();
     if (!holder || holder.queueDate !== getTodayDate() || holder.status !== "serving") {
-      await RoomModel.updateOne({ _id: room._id, currentTicketId: room.currentTicketId }, { currentTicketId: null });
+      await RoomModel.updateOne(
+        { _id: room._id, currentTicketId: room.currentTicketId },
+        { currentTicketId: null },
+      );
     }
   }
 
   // Prevent double-booking the same room (Q25)
   const claimed = await RoomModel.findOneAndUpdate(
-    { _id: room._id, isActive: true, $or: [{ currentTicketId: null }, { currentTicketId: ticket._id }] },
+    {
+      _id: room._id,
+      isActive: true,
+      $or: [{ currentTicketId: null }, { currentTicketId: ticket._id }],
+    },
     { currentTicketId: ticket._id },
-    { new: true }
+    { new: true },
   );
   if (!claimed) throw new AppError(409, "Room is already occupied by another patient");
 
@@ -108,12 +137,18 @@ export async function assignRoom(ticketId: string, roomId: string, staffId: stri
     await ticket.save();
   } catch (err) {
     if (!previousRoomId || !previousRoomId.equals(room._id)) {
-      await RoomModel.findOneAndUpdate({ _id: room._id, currentTicketId: ticket._id }, { currentTicketId: null });
+      await RoomModel.findOneAndUpdate(
+        { _id: room._id, currentTicketId: ticket._id },
+        { currentTicketId: null },
+      );
     }
     throw err;
   }
   if (previousRoomId && !previousRoomId.equals(room._id)) {
-    await RoomModel.findOneAndUpdate({ _id: previousRoomId, currentTicketId: ticket._id }, { currentTicketId: null });
+    await RoomModel.findOneAndUpdate(
+      { _id: previousRoomId, currentTicketId: ticket._id },
+      { currentTicketId: null },
+    );
   }
 
   emit([`patient:${ticket.token}`], "ticket:room", { roomName: room.name });
@@ -163,7 +198,10 @@ export async function markCompleted(ticketId: string, staffId: string) {
   ticket.handledBy = new Types.ObjectId(staffId) as any;
   await ticket.save();
 
-  emit(["display"], "ticket:completed", { ticketId: ticket._id, displayNumber: ticket.displayNumber });
+  emit(["display"], "ticket:completed", {
+    ticketId: ticket._id,
+    displayNumber: ticket.displayNumber,
+  });
   emit(["dashboard"], "queue:updated", {});
   emit([`patient:${ticket.token}`], "ticket:status", { status: "completed" });
 
@@ -200,14 +238,8 @@ export async function getDisplay() {
       .populate("roomId", "name")
       .sort({ calledAt: -1 })
       .lean(),
-    TicketModel.find({ queueDate: date, status: "waiting" })
-      .sort({ number: 1 })
-      .limit(50)
-      .lean(),
-    TicketModel.find({ queueDate: date, status: "missed" })
-      .sort({ missedAt: -1 })
-      .limit(10)
-      .lean(),
+    TicketModel.find({ queueDate: date, status: "waiting" }).sort({ number: 1 }).limit(50).lean(),
+    TicketModel.find({ queueDate: date, status: "missed" }).sort({ missedAt: -1 }).limit(10).lean(),
   ]);
   return { serving, upcoming, missed };
 }

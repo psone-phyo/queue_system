@@ -25,7 +25,13 @@ export async function createReceptionist(data: CreateStaffBody) {
   }
 
   // Never return the password hash
-  return { id: staff._id, name: staff.name, email: staff.email, role: staff.role, isActive: staff.isActive };
+  return {
+    id: staff._id,
+    name: staff.name,
+    email: staff.email,
+    role: staff.role,
+    isActive: staff.isActive,
+  };
 }
 
 /** List all staff accounts — password excluded by projection */

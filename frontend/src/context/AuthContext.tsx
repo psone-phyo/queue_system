@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useLocation } from "react-router-dom";
 import { API_BASE, api, setAccessToken } from "../lib/api";
 import type { Staff } from "../types";
@@ -27,10 +35,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: "{}",
       });
       if (response.ok) {
-        const data = await response.json() as { accessToken: string };
+        const data = (await response.json()) as { accessToken: string };
         setAccessToken(data.accessToken);
         const payload = data.accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-        const decoded = decodeURIComponent(atob(payload).split("").map((character) => `%${character.charCodeAt(0).toString(16).padStart(2, "0")}`).join(""));
+        const decoded = decodeURIComponent(
+          atob(payload)
+            .split("")
+            .map((character) => `%${character.charCodeAt(0).toString(16).padStart(2, "0")}`)
+            .join(""),
+        );
         const claims = JSON.parse(decoded) as { sub: string; role: Staff["role"]; name: string };
         setStaff({ id: claims.sub, role: claims.role, name: claims.name });
       }
@@ -53,17 +66,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [bootstrap, location.pathname]);
 
   const signIn = useCallback(async (email: string, password: string) => {
-    const data = await api<{ accessToken: string; staff: Staff }>("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
-    }, false);
+    const data = await api<{ accessToken: string; staff: Staff }>(
+      "/api/auth/login",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      },
+      false,
+    );
     setAccessToken(data.accessToken);
     setStaff(data.staff);
   }, []);
 
   const signOut = useCallback(async () => {
-    try { await api("/api/auth/logout", { method: "POST" }, false); }
-    finally { setAccessToken(null); setStaff(null); }
+    try {
+      await api("/api/auth/logout", { method: "POST" }, false);
+    } finally {
+      setAccessToken(null);
+      setStaff(null);
+    }
   }, []);
 
   const value = useMemo(() => ({ staff, busy, signIn, signOut }), [staff, busy, signIn, signOut]);

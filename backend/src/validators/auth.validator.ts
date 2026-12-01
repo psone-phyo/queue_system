@@ -7,14 +7,8 @@ import { z } from "zod";
  */
 export const loginSchema = z.object({
   // Zod v4: custom messages go in .min()/.email() — required_error no longer exists
-  email: z
-    .string()
-    .min(1, "Email is required")
-    .email("Invalid email address")
-    .toLowerCase(),
-  password: z
-    .string()
-    .min(1, "Password is required"),
+  email: z.string().min(1, "Email is required").email("Invalid email address").toLowerCase(),
+  password: z.string().min(1, "Password is required"),
 });
 
 export type LoginBody = z.infer<typeof loginSchema>;

@@ -12,7 +12,11 @@ describe("patient queue join", () => {
   beforeEach(() => vi.mocked(api).mockReset());
 
   it("keeps the submit button disabled until a name is entered", async () => {
-    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><JoinPage /></MemoryRouter>);
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <JoinPage />
+      </MemoryRouter>,
+    );
     const button = screen.getByRole("button", { name: /get my queue number/i });
     expect(button).toBeDisabled();
     await userEvent.type(screen.getByLabelText(/your full name/i), "   ");
@@ -24,20 +28,42 @@ describe("patient queue join", () => {
 
   it("submits a name then navigates to the ticket page", async () => {
     vi.mocked(api).mockResolvedValue({ ticket: { displayNumber: "A001" } });
-    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={["/"]}><Routes><Route path="/" element={<JoinPage />} /><Route path="/ticket" element={<h1>Your ticket</h1>} /></Routes></MemoryRouter>);
+    render(
+      <MemoryRouter
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        initialEntries={["/"]}
+      >
+        <Routes>
+          <Route path="/" element={<JoinPage />} />
+          <Route path="/ticket" element={<h1>Your ticket</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    );
     await userEvent.type(screen.getByLabelText(/your full name/i), "Sam Lee");
     await userEvent.click(screen.getByRole("button", { name: /get my queue number/i }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Your ticket" })).toBeInTheDocument());
-    expect(api).toHaveBeenCalledWith("/api/tickets", expect.objectContaining({ method: "POST" }), false);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Your ticket" })).toBeInTheDocument(),
+    );
+    expect(api).toHaveBeenCalledWith(
+      "/api/tickets",
+      expect.objectContaining({ method: "POST" }),
+      false,
+    );
   });
 
   it("shows a link to the ticket instead of the form when a ticket is already active", async () => {
     vi.mocked(api).mockResolvedValue({ ticket: { displayNumber: "A007", status: "waiting" } });
-    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><JoinPage /></MemoryRouter>);
-    expect(await screen.findByRole("link", { name: /view my ticket/i })).toHaveAttribute("href", "/ticket");
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <JoinPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: /view my ticket/i })).toHaveAttribute(
+      "href",
+      "/ticket",
+    );
     expect(screen.queryByLabelText(/your full name/i)).not.toBeInTheDocument();
   });
-
 });
 
 describe("queue formatting", () => {

@@ -23,7 +23,7 @@ export async function getTodayStats() {
     queueDate: date,
     status: "completed",
     calledAt: { $ne: null },
-    joinedAt:  { $ne: null },
+    joinedAt: { $ne: null },
   }).lean();
 
   let avgWaitMinutes = 0;

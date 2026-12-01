@@ -6,7 +6,9 @@ export async function getStats(req: Request, res: Response, next: NextFunction) 
   try {
     const stats = await statsService.getTodayStats();
     res.json(stats);
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  }
 }
 
 /** Returns the patient join URL — the frontend renders a QR code from this (Q30) */

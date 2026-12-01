@@ -1,4 +1,4 @@
-import {Schema, model, InferSchemaType} from "mongoose";
+import { Schema, model, InferSchemaType } from "mongoose";
 import { ROLES } from "../constants/roles";
 
 const userSchema = new Schema(
@@ -11,7 +11,7 @@ const userSchema = new Schema(
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 export type User = InferSchemaType<typeof userSchema>;

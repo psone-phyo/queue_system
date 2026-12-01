@@ -16,19 +16,40 @@ const router = Router();
 router.post(
   "/",
   optionalAuth,
-  (req, _res, next) => req.staff ? requireRole("admin", "receptionist")(req, _res, next) : next(),
+  (req, _res, next) => (req.staff ? requireRole("admin", "receptionist")(req, _res, next) : next()),
   patientSession,
   validate(joinQueueSchema),
-  ticketController.join
+  ticketController.join,
 );
 
 // GET /api/tickets/my — patient reads their own ticket via cookie
 router.get("/my", ticketController.myTicket);
 
 const staffOnly = [requireAuth, requireRole("admin", "receptionist")];
-router.patch("/:id/room", ...staffOnly, validate(ticketParamsSchema, "params"), validate(assignRoomSchema), queueController.assignRoom);
-router.patch("/:id/missed", ...staffOnly, validate(ticketParamsSchema, "params"), queueController.markMissed);
-router.patch("/:id/completed", ...staffOnly, validate(ticketParamsSchema, "params"), queueController.markCompleted);
-router.patch("/:id/remove", ...staffOnly, validate(ticketParamsSchema, "params"), queueController.removeTicket);
+router.patch(
+  "/:id/room",
+  ...staffOnly,
+  validate(ticketParamsSchema, "params"),
+  validate(assignRoomSchema),
+  queueController.assignRoom,
+);
+router.patch(
+  "/:id/missed",
+  ...staffOnly,
+  validate(ticketParamsSchema, "params"),
+  queueController.markMissed,
+);
+router.patch(
+  "/:id/completed",
+  ...staffOnly,
+  validate(ticketParamsSchema, "params"),
+  queueController.markCompleted,
+);
+router.patch(
+  "/:id/remove",
+  ...staffOnly,
+  validate(ticketParamsSchema, "params"),
+  queueController.removeTicket,
+);
 
 export default router;
