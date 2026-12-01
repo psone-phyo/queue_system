@@ -127,7 +127,7 @@ export async function assignRoom(ticketId: string, roomId: string, staffId: stri
       $or: [{ currentTicketId: null }, { currentTicketId: ticket._id }],
     },
     { currentTicketId: ticket._id },
-    { new: true },
+    { returnDocument: "after" },
   );
   if (!claimed) throw new AppError(409, "Room is already occupied by another patient");
 
@@ -270,7 +270,7 @@ export async function checkIn(ticketId: string, staffId: string) {
   const updated = await TicketModel.findOneAndUpdate(
     { _id: ticketId, status: "serving", roomId: { $ne: null }, checkedInAt: null },
     { checkedInAt: new Date(), handledBy: new Types.ObjectId(staffId) },
-    { new: true },
+    { returnDocument: "after" },
   );
 
   if (!updated) {
@@ -301,7 +301,7 @@ export async function recallMissed(ticketId: string, staffId: string) {
       roomId: null,
       handledBy: new Types.ObjectId(staffId),
     },
-    { new: true },
+    { returnDocument: "after" },
   );
   if (!ticket) {
     const existing = await TicketModel.findById(ticketId);
@@ -351,7 +351,7 @@ export async function sweepNoShows(now = new Date()): Promise<number> {
       const ticket = await TicketModel.findOneAndUpdate(
         { _id, status: "serving", checkedInAt: null, calledAt: { $lte: cutoff } },
         { status: "missed", missedAt: now },
-        { new: true },
+        { returnDocument: "after" },
       );
       if (!ticket) continue;
       missed++;

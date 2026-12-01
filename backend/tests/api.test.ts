@@ -509,3 +509,111 @@ describe("editing staff accounts", () => {
     ).toBe(403);
   });
 });
+
+describe("daily reset and privacy", () => {
+  beforeEach(() => {
+    redisMock.counter = 0;
+    redisMock.store.clear();
+    vi.clearAllMocks();
+  });
+
+  async function yesterdayTicket(status: "waiting" | "serving" = "waiting") {
+    return TicketModel.create({
+      queueDate: "2000-01-01",
+      number: 1,
+      displayNumber: "A001",
+      name: "Yesterday",
+      source: "qr",
+      token: "old-token",
+      status,
+    });
+  }
+
+  it("ignores a ticket from a previous day so the patient can join again", async () => {
+    await yesterdayTicket();
+    const mine = await request(app).get("/api/tickets/my").set("Cookie", "queue_ticket=old-token");
+    expect(mine.status).toBe(404);
+
+    // the old cookie must not restore the stale ticket on join
+    const joined = await request(app)
+      .post("/api/tickets")
+      .set("Cookie", "queue_ticket=old-token")
+      .send({ name: "Today" });
+    expect(joined.status).toBe(201);
+    expect(joined.body.ticket).toMatchObject({ name: "Today", displayNumber: "A001" });
+  });
+
+  it("frees a room still held by a ticket from a previous day", async () => {
+    const old = await yesterdayTicket("serving");
+    const room = await RoomModel.create({
+      name: "Room A",
+      isActive: true,
+      currentTicketId: old._id,
+    });
+    await request(app).post("/api/tickets").send({ name: "Today" });
+    const called = await request(app).post("/api/queue/next").set("Authorization", authHeader());
+    const assigned = await request(app)
+      .patch(`/api/tickets/${called.body._id}/room`)
+      .set("Authorization", authHeader())
+      .send({ roomId: room.id });
+    expect(assigned.status).toBe(200);
+    expect((await RoomModel.findById(room.id))?.currentTicketId?.toString()).toBe(called.body._id);
+  });
+
+  it("does not expose patient names or tokens on the public display", async () => {
+    await request(app).post("/api/tickets").send({ name: "Secret Person" });
+    await request(app).post("/api/tickets").send({ name: "Waiting Person" });
+    await request(app).post("/api/queue/next").set("Authorization", authHeader());
+    const display = await request(app).get("/api/queue/display");
+    expect(display.status).toBe(200);
+    expect(display.body.serving).toHaveLength(1);
+    expect(display.body.upcoming).toHaveLength(1);
+    expect(display.body.serving[0].displayNumber).toBe("A001");
+    const raw = JSON.stringify(display.body);
+    expect(raw).not.toContain("Secret Person");
+    expect(raw).not.toContain("Waiting Person");
+    expect(raw).not.toContain('"token"');
+    expect(raw).not.toContain('"name":"Secret');
+  });
+});
+
+describe("deactivated staff are fully locked out", () => {
+  it("blocks login, token refresh and walk-in joins", async () => {
+    redisMock.store.clear();
+    const created = await request(app)
+      .post("/api/staff")
+      .set("Authorization", authHeader("admin"))
+      .send({ name: "Rec", email: "rec@example.com", password: "a-strong-password" });
+    const id = created.body.id as string;
+
+    const login = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "rec@example.com", password: "a-strong-password" });
+    expect(login.status).toBe(200);
+    const refreshCookie = (login.headers["set-cookie"] as unknown as string[])[0].split(";")[0];
+
+    await request(app)
+      .patch(`/api/staff/${id}/active`)
+      .set("Authorization", authHeader("admin"))
+      .send({ isActive: false });
+
+    expect(
+      (
+        await request(app)
+          .post("/api/auth/login")
+          .send({ email: "rec@example.com", password: "a-strong-password" })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await request(app).post("/api/auth/refresh").set("Cookie", refreshCookie).send({})).status,
+    ).toBe(401);
+
+    // an old access token is not treated as staff, so it can't add a walk-in
+    const joined = await request(app)
+      .post("/api/tickets")
+      .set("Authorization", `Bearer ${login.body.accessToken}`)
+      .send({ name: "Not A Walk-in" });
+    expect(joined.body.ticket.source).toBe("qr");
+    expect(joined.body).not.toHaveProperty("token");
+  });
+});
