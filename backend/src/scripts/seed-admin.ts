@@ -10,12 +10,25 @@ import argon2 from "argon2";
 import { env } from "../config/env";
 import { UserModel } from "../models/user.model";
 
+// Dev defaults. In production you MUST pass ADMIN_EMAIL and ADMIN_PASSWORD, e.g.
+//   docker compose exec -e ADMIN_EMAIL=you@x.com -e ADMIN_PASSWORD='...' backend \
+//     node dist/scripts/seed-admin.js
+const usingDefaultPassword = !process.env.ADMIN_PASSWORD;
 const DEFAULT_ADMIN = {
-  name: "Admin",
-  email: "admin@clinic.local",
-  password: "Admin@1234!", // Change this immediately after first login
+  name: process.env.ADMIN_NAME || "Admin",
+  email: (process.env.ADMIN_EMAIL || "admin@clinic.local").trim().toLowerCase(),
+  password: process.env.ADMIN_PASSWORD || "Admin@1234!",
   role: "admin" as const,
 };
+
+if (env.NODE_ENV === "production" && usingDefaultPassword) {
+  console.error("Refusing to seed with the default password in production. Set ADMIN_PASSWORD.");
+  process.exit(1);
+}
+if (DEFAULT_ADMIN.password.length < 8) {
+  console.error("ADMIN_PASSWORD must be at least 8 characters.");
+  process.exit(1);
+}
 
 async function seed() {
   await mongoose.connect(env.MONGO_URI);
@@ -42,8 +55,10 @@ async function seed() {
 
   console.log("✅ Admin account created");
   console.log(`   Email   : ${DEFAULT_ADMIN.email}`);
-  console.log(`   Password: ${DEFAULT_ADMIN.password}`);
-  console.log("   ⚠️  Change the password immediately after first login.");
+  if (usingDefaultPassword) {
+    console.log(`   Password: ${DEFAULT_ADMIN.password}`);
+    console.log("   ⚠️  Default password — change it immediately.");
+  }
 
   await mongoose.disconnect();
 }
