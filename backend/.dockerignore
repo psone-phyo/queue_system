@@ -1,0 +1,13 @@
+# Files Docker should NOT send to the build ("build context").
+# Smaller context = faster builds, and secrets never get copied into an image.
+node_modules
+dist
+coverage
+tests
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Dockerfile
+.dockerignore

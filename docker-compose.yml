@@ -1,0 +1,72 @@
+# Runs the whole app with one command:  docker compose up -d --build
+#
+#   browser -> frontend (nginx) -> backend (Node) -> mongo + redis
+#
+# Only the frontend publishes a port, and only on 127.0.0.1 (this machine).
+# mongo, redis and backend are reachable ONLY from inside this compose network,
+# so nobody on the internet can talk to your database.
+
+services:
+  mongo:
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"   # keep Watchtower from auto-updating this
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db          # named volume: data survives container re-creation
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"   # keep Watchtower from auto-updating this
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]   # persist data to disk
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"   # keep Watchtower from auto-updating this
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy   # wait until mongo/redis are really ready
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3000
+      CLIENT_URL: ${CLIENT_URL:?Set CLIENT_URL in .env}
+      MONGO_URI: mongodb://mongo:27017/queue_system   # "mongo" = service name above
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
+      DEFAULT_AUTO_MISS_MINUTES: ${DEFAULT_AUTO_MISS_MINUTES:-10}
+      DEFAULT_AVG_SERVICE_MINUTES: ${DEFAULT_AVG_SERVICE_MINUTES:-5}
+
+  frontend:
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"   # keep Watchtower from auto-updating this
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"   # host:container
+
+volumes:
+  mongo_data:
+  redis_data:
