@@ -22,8 +22,12 @@ export async function patientSession(req: Request, res: Response, next: NextFunc
     // Look for a ticket that is still in an active state.
     // "completed", "missed" and "removed" are terminal states;
     // a patient with one of those may start fresh.
+    // Only today's tickets count — a leftover ticket from a previous day is stale.
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const ticket = await TicketModel.findOne({
       token,
+      queueDate: today,
       status: { $in: ["waiting", "serving"] },
     }).lean();
 

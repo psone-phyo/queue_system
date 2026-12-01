@@ -84,6 +84,14 @@ export async function assignRoom(ticketId: string, roomId: string, staffId: stri
   const room = await RoomModel.findById(roomId);
   if (!room || !room.isActive) throw new AppError(404, "Room not found or inactive");
 
+  // Free the room if it is still held by a ticket from a previous day (never completed)
+  if (room.currentTicketId && !room.currentTicketId.equals(ticket._id)) {
+    const holder = await TicketModel.findById(room.currentTicketId).select("queueDate status").lean();
+    if (!holder || holder.queueDate !== getTodayDate() || holder.status !== "serving") {
+      await RoomModel.updateOne({ _id: room._id, currentTicketId: room.currentTicketId }, { currentTicketId: null });
+    }
+  }
+
   // Prevent double-booking the same room (Q25)
   const claimed = await RoomModel.findOneAndUpdate(
     { _id: room._id, isActive: true, $or: [{ currentTicketId: null }, { currentTicketId: ticket._id }] },

@@ -61,6 +61,8 @@ export async function getMyTicket(token: string) {
     .lean();
 
   if (!ticket) throw new AppError(404, "Ticket not found");
+  // Tickets from a previous day are expired — numbers reset daily
+  if (ticket.queueDate !== getTodayDate()) throw new AppError(404, "Ticket not found");
 
   // Count tickets still waiting with a lower number = people ahead (Q13)
   const ahead = await TicketModel.countDocuments({
